@@ -1,0 +1,97 @@
+// measures.dax : paste into a Power BI "_Measures" table.  NOT TESTED in Power BI Desktop (no Desktop in the build
+// environment) - treat as a starting point and check each measure against v_operator_monthly in SQL.
+//
+// MODEL (import these from the SQL views / CSV export):
+//   FactOperator  = v_operator_monthly         (month_key, segment_code, operator_group, subscribers_mn, ...)
+//   DimDate       = dim_date                   (mark month_end as the date column; relate DimDate[month_key] 1:* FactOperator[month_key])
+//   DimOperator   = dim_operator               (already one row per operator group; relate on operator_group)
+//   DimSegment    = dim_segment                (relate on segment_code)
+//   Concentration = v_market_concentration     (relate on month_key and segment_code)
+//   Annotations   = dq_annotation              (shown on the Methodology page, not related)
+// Single-direction relationships, dimensions filter facts.  Always put a Segment slicer on every page:
+// subscribers from different segments must never be added together.
+
+// ---------- base ----------
+Subscribers (Mn) =
+    SUM ( FactOperator[subscribers_mn] )
+
+Latest Month Key =
+    CALCULATE ( MAX ( FactOperator[month_key] ), ALL ( DimDate ) )
+
+Is Latest Month =
+    IF ( MAX ( DimDate[month_key] ) = [Latest Month Key], 1, 0 )
+
+// ---------- time comparison via explicit keys (no DATEADD: month-end dates have uneven lengths and our months have gaps) ----------
+Subscribers PM (Mn) =
+    CALCULATE (
+        [Subscribers (Mn)],
+        FILTER ( ALL ( DimDate ), DimDate[month_key] = MAX ( DimDate[prev_month_key] ) )
+    )
+
+Subscribers PY (Mn) =
+    CALCULATE (
+        [Subscribers (Mn)],
+        FILTER ( ALL ( DimDate ), DimDate[month_key] = MAX ( DimDate[prev_year_key] ) )
+    )
+
+// 0 when a documented definition break (see Annotations, kind = definition_break) lies between the year-ago month and this one.
+// Example: Airtel's Jan-2026 step (M2M broadband) makes YoY growth and share change meaningless until Jan-2027.
+YoY Comparable =
+    MIN ( FactOperator[yoy_comparable] )
+
+MoM Comparable =
+    MIN ( FactOperator[mom_comparable] )
+
+Net Adds MoM (Mn) =
+    VAR pm = [Subscribers PM (Mn)]
+    RETURN IF ( ISBLANK ( pm ) || [MoM Comparable] = 0, BLANK (), [Subscribers (Mn)] - pm )
+
+Growth YoY % =
+    IF (
+        [YoY Comparable] = 0,
+        BLANK (),
+        DIVIDE ( [Subscribers (Mn)] - [Subscribers PY (Mn)], [Subscribers PY (Mn)] )
+    )
+
+// Put this in a text box under any YoY visual.
+YoY Note =
+    IF ( [YoY Comparable] = 0, "Year-on-year not shown: TRAI's definition changed after the year-ago month (see Methodology page).", BLANK () )
+
+// ---------- share (of the operators TRAI reports in that table) ----------
+Share % =
+    DIVIDE ( [Subscribers (Mn)], CALCULATE ( [Subscribers (Mn)], ALL ( DimOperator ) ) )
+
+Share % PM =
+    CALCULATE (
+        [Share %],
+        FILTER ( ALL ( DimDate ), DimDate[month_key] = MAX ( DimDate[prev_month_key] ) )
+    )
+
+Share Change MoM (pp) =
+    VAR pm = [Share % PM]
+    RETURN IF ( ISBLANK ( pm ), BLANK (), ( [Share %] - pm ) * 100 )
+
+// ---------- market structure ----------
+HHI =
+    SUMX ( VALUES ( DimOperator[operator_group] ), POWER ( [Share %] * 100, 2 ) )
+
+Leader Share % =
+    MAXX ( VALUES ( DimOperator[operator_group] ), [Share %] )
+
+Private vs Public Share % =
+    DIVIDE (
+        CALCULATE ( [Subscribers (Mn)], DimOperator[ownership] = "Public" ),
+        CALCULATE ( [Subscribers (Mn)], ALL ( DimOperator ) )
+    )
+
+// ---------- cards & narrative ----------
+Latest Month Label =
+    FORMAT ( CALCULATE ( MAX ( DimDate[month_end] ), FILTER ( ALL ( DimDate ), DimDate[month_key] = [Latest Month Key] ) ), "mmm yyyy" )
+
+Headline (dynamic text) =
+    VAR leader = MAXX ( TOPN ( 1, VALUES ( DimOperator[operator_group] ), [Net Adds MoM (Mn)], DESC ), DimOperator[operator_group] )
+    RETURN leader & " added the most subscribers in " & [Latest Month Label]
+           & " (" & FORMAT ( CALCULATE ( [Net Adds MoM (Mn)], DimOperator[operator_group] = leader ), "0.00" ) & " Mn)."
+
+Has Data Caveat =
+    IF ( COUNTROWS ( FILTER ( Annotations, Annotations[month_key] = MAX ( DimDate[month_key] ) ) ) > 0, "⚠ See methodology note", BLANK () )

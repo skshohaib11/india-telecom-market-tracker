@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+data/telecom.db
+data/raw/
+.vscode/
+*.tmp
+~$*
+docs/interview_prep.md

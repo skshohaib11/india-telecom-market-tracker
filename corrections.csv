@@ -1,0 +1,2 @@
+doc_id,segment_code,operator_group,corrected_value_mn,reason
+2025-141,BB_TOTAL,Reliance Jio,508.34,Text layer reads 908.34 (OCR); equals wireless 494.93 + wired 13.41; checked against PDF

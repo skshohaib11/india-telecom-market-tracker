@@ -1,0 +1,4 @@
+segment_key,segment_code,segment_name,heading_raw
+1,BB_TOTAL,Broadband (wired + wireless),"As on 31st May, 2024, top five Broadband (Wired+Wireless) Service providers (In million)"
+2,BB_WIRED,Fixed wired broadband,"As on 31st May, 2024, top five Wired Broadband Service providers (In million)"
+3,BB_WIRELESS,Wireless broadband (mobile + FWA),"As on 31st May, 2024, top five Wireless Broadband Service providers (In million)"
